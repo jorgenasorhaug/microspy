@@ -92,6 +92,17 @@ class MicroSpySignal2D(Signal2D):
     # ------------------------- Open methods ------------------------- #
     # ---------------------------------------------------------------- #
 
+    def deepcopy(self):
+        """Return a "deep copy" of this Signal using the standard
+        library's :func:`~copy.deepcopy` function.
+        
+        Note
+        ----
+        The underlying data structure will be duplicated in memory.
+        """
+        from copy import deepcopy
+        return deepcopy(self)
+
     def set_scale(
         self,
         scale : int | float,
@@ -232,7 +243,7 @@ class MicroSpySignal2D_Parent(MicroSpySignal2D):
     def gridify(
         self, 
         grid_shape : tuple(int, int),
-        flip_axis : int | list | None = None
+        flip_axis : int | tuple | list | None = None
     ):
         """Gridify the images into a 4D grid.
 
@@ -248,6 +259,11 @@ class MicroSpySignal2D_Parent(MicroSpySignal2D):
         flip_axis 
             Depending on the image acquisition order,
             flip the images along specified axis/axes. 
+            
+        Note
+        ----
+        If the flip_axis is a tuple or a list of indices, the indices
+        determine the axis to flip in chronological order.
             
         Examples
         --------
@@ -272,7 +288,7 @@ class MicroSpySignal2D_Parent(MicroSpySignal2D):
 
             errtxt = "The grid shape is not compatible with data shape."
             assert N == np.prod(grid_shape), errtxt
-            print(flip_axis)
+
             # Gridifying the signal:
             grid = _3Darray_2_4Darray(
                 arr = self.data,

@@ -459,6 +459,17 @@ class ParticleAnalysis:
     # -------------------------- Open methods ------------------------ #
     # ---------------------------------------------------------------- #  
 
+    def deepcopy(self):
+        """Return a "deep copy" of this Signal using the standard
+        library's :func:`~copy.deepcopy` function.
+        
+        Note
+        ----
+        The underlying data structure will be duplicated in memory.
+        """
+        from copy import deepcopy
+        return deepcopy(self)
+    
     def set_min_concentration(
         self,
         threshold : int | float | list[float | int, ...] | tuple[float | int, ...] = 0.0,
@@ -951,8 +962,8 @@ class ParticleAnalysis:
     
     def gridify_ParentSig(
         self,
-        navigation_shape : list | tuple | None = None,
-        flip_axes : str | tuple | None = None,
+        navigation_shape: list | tuple | None,
+        flip_axes: str | tuple | int | None = None,
     ):
         """Gridify the acquisition signals from 3 dimensions to 4 dimensions.
 
@@ -965,9 +976,12 @@ class ParticleAnalysis:
             
         Note
         ----
+        If the flip_axis is a tuple or a list of indices, the indices
+        determine the axis to flip in chronological order.
+        
         Unless provided, the flip_axes argument will be attempted determined
         from information about the vendor. See 
-        :func:'microspy.misc._misc._vendor2ImFlipAxes'
+        :func:`microspy.misc._misc._vendor2ImFlipAxes`
         """
         if not hasattr(self, "Images"):
             raise AttributeError("The signal does not keep "
@@ -976,14 +990,13 @@ class ParticleAnalysis:
 
         if flip_axes is None:
             from microspy.misc._misc import _vendor2ImFlipAxes
-
             vendor = self.metadata.get_item("Acquisition_instrument.vendor")        
             flip_axes = _vendor2ImFlipAxes(vendor)
 
-            self.Images.gridify_ParentSig(
-                nav_shape = navigation_shape,
-                flip_axes = flip_axes
-            )
+        self.Images.gridify_ParentSig(
+            nav_shape = navigation_shape,
+            flip_axes = flip_axes
+        )
 
     def degridify_ParentSig(
         self,

@@ -223,6 +223,17 @@ class MicroSpySignal1D(Signal1D):
     # ------------------------- Open methods ------------------------- #
     # ---------------------------------------------------------------- #
     
+    def deepcopy(self):
+        """Return a "deep copy" of this Signal using the standard
+        library's :func:`~copy.deepcopy` function.
+        
+        Note
+        ----
+        The underlying data structure will be duplicated in memory.
+        """
+        from copy import deepcopy
+        return deepcopy(self)
+    
     def change_dtype(
         self, 
         dtype,

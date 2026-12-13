@@ -70,6 +70,38 @@ class TestParticleAnalysis:
         assert not dummy_signal.Images.is_calibrated
         assert not dummy_signal.Images.is_gridified
         
+    def test_num_particles(self, dummy_signal):
+        num_particles = dummy_signal.num_particles
+        assert num_particles == len(dummy_signal.Chemistry.data)
+
+    def test_classified_particles(self, dummy_signal):
+        from copy import deepcopy
+        # Initially unclassified:
+        classes = deepcopy(dummy_signal.particle_classes)
+        assert not dummy_signal.is_classified.all()
+        
+        # Classify all:
+        dummy_signal.classify_particles(
+            particles = ~dummy_signal.is_classified, 
+            labels="Classified"
+        )
+        assert dummy_signal.is_classified.all()
+        
+        # Reset particle classes:
+        dummy_signal.reset_particle_classes()
+        assert (classes == dummy_signal.particle_classes).all()
+        assert not dummy_signal.is_classified.all()
+        
+        classify_particle_labels = [0,2]
+        dummy_signal.classify_particles(
+            particles = classify_particle_labels, 
+            labels = "Classified"
+        )
+        assert not dummy_signal.is_classified.all()
+        assert dummy_signal.is_classified[
+            (np.array(classify_particle_labels))
+        ].all()
+        
     def test_gridify_parent_sig(self, dummy_signal):
         signal_shape = dummy_signal.Images.ParentSig.axes_manager.signal_shape[::-1]
         to_shape = (3,2)
@@ -80,21 +112,38 @@ class TestParticleAnalysis:
         assert dummy_signal.Images.ParentSig.data.shape == to_shape + signal_shape
     
     def test_shallow_copy_deepcopy(self, dummy_signal):
+        """Testing shallow and deep copying of chemistry data, 
+        geometry data, particle classes, and elements.
+        """
         from copy import deepcopy
         
+        # ------- Shallow copy ------
         s0 = dummy_signal
         assert not np.may_share_memory(dummy_signal, s0)
         
+        # Chem/geom data:
         chem = dummy_signal.Chemistry.data
         chem0 = s0.Chemistry.data
         geom = dummy_signal.Geometry.data
         geom0 = s0.Geometry.data
+        is_classified = dummy_signal.is_classified
+        is_classified0 = s0.is_classified
+        classes = dummy_signal.particle_classes
+        classes0 = s0.particle_classes
+        elements = dummy_signal.elements 
+        elements0 = s0.elements 
         
         assert np.may_share_memory(chem, chem0)
         assert np.allclose(chem, chem0)
         assert np.may_share_memory(geom, geom0)
         assert np.allclose(geom, geom0)
+        assert np.may_share_memory(is_classified, is_classified0)
+        assert (is_classified == is_classified0).all()
+        assert np.may_share_memory(classes, classes0)
+        assert (classes == classes0).all()
+        assert elements is elements0 # Lists
         
+        # Images:
         parent = dummy_signal.Images.ParentSig.data
         parent0 = s0.Images.ParentSig.data
         
@@ -106,17 +155,28 @@ class TestParticleAnalysis:
         assert np.may_share_memory(child, child0)
         assert np.allclose(child, child0)
         
+        # ------- Deepcopy --------
         s1 = deepcopy(s0)
         assert not np.may_share_memory(s0, s1)
         
         chem1 = s1.Chemistry.data
         geom1 = s1.Geometry.data
+        is_classified1 = s1.is_classified
+        classes1 = s1.particle_classes
+        elements1 = s1.elements
         
+        # Chem/geom data
         assert not np.may_share_memory(chem, chem1)
         assert np.allclose(chem, chem1)
         assert not np.may_share_memory(geom, geom1)
         assert np.allclose(geom, geom1)
+        assert not np.may_share_memory(is_classified, is_classified1)
+        assert (is_classified == is_classified1).all()
+        assert not np.may_share_memory(classes, classes1)
+        assert (classes == classes1).all()
+        assert elements is not elements1 # Lists
         
+        # Images:
         parent1 = s1.Images.ParentSig.data
         child1 = s1.Images.ChildSig.data
         
@@ -124,6 +184,43 @@ class TestParticleAnalysis:
         assert np.allclose(parent, parent1)
         assert not np.may_share_memory(child, child1)
         assert np.allclose(child, child1)
+        
+        # -------- :func:`Signal.deepcopy` ----------
+        s2 = dummy_signal.deepcopy()
+        
+        assert not np.may_share_memory(dummy_signal, s2)
+        
+        chem2 = s2.Chemistry.data
+        geom2 = s2.Geometry.data
+        is_classified2 = s2.is_classified
+        classes2 = s2.particle_classes
+        elements2 = s2.elements
+        
+        assert np.may_share_memory(chem2, s2.Chemistry.data)
+        assert not np.may_share_memory(chem, chem2)
+        
+        assert np.allclose(chem, chem2)
+        assert np.allclose(chem2, s2.Chemistry.data)
+        
+        assert np.may_share_memory(geom2, s2.Geometry.data)
+        assert not np.may_share_memory(geom, geom2)
+        
+        assert np.allclose(geom, geom2)
+        assert np.allclose(geom, s2.Geometry.data)
+
+        assert not np.may_share_memory(is_classified, is_classified2)
+        assert (is_classified == is_classified2).all()
+        assert not np.may_share_memory(classes, classes2)
+        assert (classes == classes2).all()
+        assert elements is not elements2
+        
+        parent2 = s2.Images.ParentSig.data
+        child2 = s2.Images.ChildSig.data
+        
+        assert not np.may_share_memory(parent, parent2)
+        assert np.allclose(parent, parent2)
+        assert not np.may_share_memory(child, child2)
+        assert np.allclose(child, child2)
 
 
 class TestChemistryProperty:
@@ -268,8 +365,7 @@ class TestImages:
         assert dummy_meta_dict == copy_meta_dict
     
     def test_gridify_degridify(self, dummy_signal):
-        from copy import deepcopy
-        s0 = deepcopy(dummy_signal)
+        s0 = dummy_signal.deepcopy()
         dummy_signal.gridify_ParentSig(
             navigation_shape = (3,2)
         )
@@ -278,24 +374,132 @@ class TestImages:
             dummy_signal.Images.ParentSig.axes_manager.shape 
             == s0.Images.ParentSig.axes_manager.shape
         )
+        # NEED TO TEST dummy_signal.IMAGES gridification too and all 
+        # sub-functions.
     
     def test_gridify_degridify_axis_flip(self, dummy_signal):
-        from copy import deepcopy
         to_shape = (3,2)
+        s0 = dummy_signal.deepcopy()
+        s1 = dummy_signal.deepcopy()
+        s2 = dummy_signal.deepcopy()
         
-        s0 = deepcopy(dummy_signal)
+        dummy_signal.gridify_ParentSig(
+            navigation_shape = to_shape,
+            flip_axes = None
+        )
         s0.gridify_ParentSig(
             navigation_shape = to_shape,
-            flip_axes = 0
+            flip_axes = "t2b" # Effectively no flipping
         )
+        s1.gridify_ParentSig(
+            navigation_shape = to_shape,
+            flip_axes = "l2r" # Effectively no flipping
+        )
+    
         assert (
-            s0.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            dummy_signal.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == s0.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == s1.Images.ParentSig.axes_manager.navigation_shape[::-1]
             == to_shape
         )
         
-        s1 = deepcopy(dummy_signal)
+        dummy_signal.degridify_ParentSig(flip_axes = None)
+        s0.degridify_ParentSig(flip_axes = "t2b")
+        s1.degridify_ParentSig(flip_axes = "l2r")
+        
+        assert (
+            dummy_signal.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == s0.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == s1.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == (6,)
+        )
+        
+        parent = dummy_signal.Images.ParentSig.data
+        parent0 = s0.Images.ParentSig.data
+        parent1 = s1.Images.ParentSig.data
+        
+        assert np.allclose(parent, parent0)
+        assert np.allclose(parent, parent1)
+        
+        dummy_signal.gridify_ParentSig(
+            navigation_shape = to_shape,
+            flip_axes = 0
+        )
+        s0.gridify_ParentSig(
+            navigation_shape = to_shape,
+            flip_axes = (0,)
+        )
         s1.gridify_ParentSig(
+            navigation_shape = to_shape,
+            flip_axes = "b2t"
+        )
+        s2.gridify_ParentSig(
+            navigation_shape = to_shape,
+            flip_axes = "t2b"
+        )
+        
+        assert (
+            dummy_signal.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == s0.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == s1.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == s2.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == to_shape
+        )
+        
+        parent = dummy_signal.Images.ParentSig.data
+        parent0 = s0.Images.ParentSig.data
+        parent1 = s1.Images.ParentSig.data
+        parent2 = s2.Images.ParentSig.data
+        
+        assert np.allclose(parent, parent0)
+        assert np.allclose(parent, parent1)
+        assert not np.allclose(parent, parent2)
+        
+        dummy_signal.degridify_ParentSig(flip_axes = 0)
+        s0.degridify_ParentSig(flip_axes = (0,))
+        s1.degridify_ParentSig(flip_axes = "b2t")
+        
+        parent = dummy_signal.Images.ParentSig.data
+        parent0 = s0.Images.ParentSig.data
+        parent1 = s1.Images.ParentSig.data
+        
+        assert (
+            dummy_signal.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == s0.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == s1.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == (6,)
+        )
+        
+        assert np.allclose(parent, parent0)
+        assert np.allclose(parent, parent1)
+        
+        dummy_signal.gridify_ParentSig(
             navigation_shape = to_shape,
             flip_axes = 1
         )
+        s0.gridify_ParentSig(
+            navigation_shape = to_shape,
+            flip_axes = (1,)
+        )
+        s1.gridify_ParentSig(
+            navigation_shape = to_shape,
+            flip_axes = "r2l"
+        )
+        
+        assert (
+            dummy_signal.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == s0.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == s1.Images.ParentSig.axes_manager.navigation_shape[::-1]
+            == to_shape
+        )
+        
+        parent = dummy_signal.Images.ParentSig.data
+        parent0 = s0.Images.ParentSig.data
+        parent1 = s1.Images.ParentSig.data
+        parent2 = s2.Images.ParentSig.data
+        
+        assert np.allclose(parent, parent0)
+        assert np.allclose(parent, parent1)
+        assert not np.allclose(parent, parent2)
+        
         

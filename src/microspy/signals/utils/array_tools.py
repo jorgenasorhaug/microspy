@@ -47,14 +47,11 @@ def depad_arrays(
     if ndim < 2 or ndim > 3:
         raise AttributeError(f"Array of dimension {ndim} "
                 "is not supported.")
-        
     depadded = []
-
     for a in arr:
         depadded.append(
             depad_array(a, **kwargs)
         )
-
     return depadded   
 
 def depad_array(
@@ -118,132 +115,190 @@ def _crop_away_empty_edges(
         arr = arr[:,x00:x01]
     
     return arr
+    
+import numpy as np
 
+
+def _parse_flip_axes(
+    flip_axis: int | tuple | list | str | None
+) -> tuple[int, ...]:
+    """Convert flip_axis into a tuple of valid navigation axes."""
+
+    directions = {
+        "l2r": (),
+        "r2l": (1,),
+        "t2b": (),
+        "b2t": (0,),
+    }
+
+    if flip_axis is None:
+        return ()
+
+    if isinstance(flip_axis, str):
+        if flip_axis not in directions:
+            raise ValueError(
+                f"Unsupported flip direction: {flip_axis!r}."
+            )
+        return directions[flip_axis]
+
+    if isinstance(flip_axis, (int, np.integer)) and not isinstance(
+        flip_axis, (bool, np.bool_)
+    ):
+        flip_axes = (int(flip_axis),)
+
+    elif isinstance(flip_axis, (tuple, list)):
+        flip_axes = tuple(flip_axis)
+
+    else:
+        raise TypeError(
+            "flip_axis must be an integer, tuple, list, string, or None."
+        )
+
+    for axis in flip_axes:
+        if (
+            not isinstance(axis, (int, np.integer))
+            or isinstance(axis, (bool, np.bool_))
+        ):
+            raise TypeError(
+                f"Flip axis must be an integer, got {axis!r}."
+            )
+
+        if axis not in (0, 1):
+            raise ValueError(
+                f"Unsupported flip axis {axis}. "
+                "Only navigation axes 0 and 1 are allowed."
+            )
+
+    return tuple(int(axis) for axis in flip_axes)
+    
 def _3Darray_2_4Darray(
-    arr : np.ndarray, 
-    to_shape : list | tuple, 
-    flip_axis : int | tuple | list | None = (1,) 
+    arr: np.ndarray,
+    to_shape: list | tuple,
+    flip_axis: int | tuple | list | str | None = None,
 ) -> np.ndarray:
-    """Reshape a stack of arrays (3 dimensions) into a 4-dimensional grid.
+    """
+    Reshape a 3D image stack into a 4D navigation grid.
 
     Parameters
-    ---------
-    arr
-        Stack of images.
-    to_shape
-        Navigation shape.
-    flip_axis
-        Flip array axis/axes.
+    ----------
+    arr : np.ndarray
+        Image stack with shape (N, H, W).
+    to_shape : list | tuple
+        Navigation shape (Y, X).
+    flip_axis : int | tuple | list | str | None
+        Navigation axes to flip.
 
-        Example usage:
-        If the images are to be read from right to left,
-        flip_axis = 1 else 0
-
-        if flip_axis is a list, flipping will be done 
-        chronologically.
+        0 or "b2t": Flip vertically.
+        1 or "r2l": Flip horizontally.
+        "l2r" or "t2b": No flipping.
+        tuple/list: Flip specified axes sequentially.
+        None: No flipping.
 
     Returns
     -------
-    grid
-        Reshaped array into 4D grid
+    np.ndarray
+        Reshaped array with shape (Y, X, H, W).
 
     Examples
     --------
-    >>> num = 6
-    >>> arr = np.arange(num*16).reshape(num, 4,4)
-    >>> _3Darray_2_4Darray(arr, to_shape = (2,3)).shape
-    (2,3,4,4)
+    >>> arr = np.arange(6 * 16).reshape(6, 4, 4)
+    >>> grid = _3Darray_2_4Darray(arr, (2, 3))
+    >>> grid.shape
+    (2, 3, 4, 4)
     """
-    
-    if len(to_shape) != 2:
 
-        raise AttributeError("Argument 'to_shape' cannot have "
-                            "more than 2 navigation axes.")
+    arr = np.asarray(arr)
 
+    if arr.ndim != 3:
+        raise ValueError(
+            f"Expected a 3D array, got {arr.ndim} dimensions."
+        )
+
+    if not isinstance(to_shape, (tuple, list)) or len(to_shape) != 2:
+        raise ValueError(
+            "to_shape must be a tuple or list containing "
+            "exactly two dimensions."
+        )
+
+    if any(
+        not isinstance(dim, (int, np.integer))
+        or isinstance(dim, (bool, np.bool_))
+        or dim <= 0
+        for dim in to_shape
+    ):
+        raise ValueError(
+            "Navigation dimensions must be positive integers."
+        )
+
+    Y, X = map(int, to_shape)
     N, H, W = arr.shape
 
-    assert N == np.prod(to_shape)
-    
-    # Reshaping grid:
-    grid = np.reshape(arr, to_shape + (H, W))
+    if N != Y * X:
+        raise ValueError(
+            f"Cannot reshape {N} images into "
+            f"navigation shape ({Y}, {X})."
+        )
 
-    if flip_axis is not None: 
+    flip_axes = _parse_flip_axes(flip_axis)
 
-        if isinstance(flip_axis, int | np.integer):
-    
-            flip_axes = (flip_axis,)
+    # Reshape image stack into navigation grid.
+    grid = arr.reshape(Y, X, H, W)
 
-        else: flip_axes = flip_axis
-
-        for flip in flip_axes:
-            
-            if flip not in (0,1):
-                
-                if flip is None:
-                    _exception = f"Flip argument {flip} is not supported. "
-                    _exception += "Returning unflipped array."
-                    
-                    exceptions.formatted_warning(
-                        message = _exception
-                    )
-                    
-                    return arr
-    
-                else:
-                    
-                    raise AttributeError("Axis flipping along axis "
-                                     f"{flip} is not supported.")
-
-            grid = np.flip(grid, flip)
+    # Flip navigation axes.
+    for axis in flip_axes:
+        grid = np.flip(grid, axis=axis)
 
     return grid
-
-
+    
 def _4Darray_2_3Darray(
-    arr : np.ndarray, 
-    flip_axis : int | tuple | list | None = (1,)
+    arr: np.ndarray,
+    flip_axis: int | tuple | list | str | None = None,
 ) -> np.ndarray:
-    """Reshape a stack of images from a 4-dimensional to a 3D grid.
+    """
+    Reshape a 4D navigation grid into a 3D image stack.
 
     Parameters
-    ---------
-    arr
-        Stack of images.
-    to_shape
-        Navigation shape.
-    flip_axis
-        Axis to flip.
+    ----------
+    arr : np.ndarray
+        Image grid with shape (Y, X, H, W).
+    flip_axis : int | tuple | list | str | None
+        Navigation axes to flip.
+
+        0 or "b2t": Flip vertically.
+        1 or "r2l": Flip horizontally.
+        "l2r" or "t2b": No flipping.
+        tuple/list: Flip specified axes sequentially.
+        None: No flipping.
 
     Returns
     -------
-    degrid
-        Reshaped array into 3D grid.
+    np.ndarray
+        Reshaped array with shape (Y*X, H, W).
+
+    Examples
+    --------
+    >>> grid = np.arange(6 * 16).reshape(2, 3, 4, 4)
+    >>> stack = _4Darray_2_3Darray(grid)
+    >>> stack.shape
+    (6, 4, 4)
     """
 
-    Y,X,H,W = arr.shape
-    new_shape = (Y * X,) + (H, W)
+    arr = np.asarray(arr)
+
+    if arr.ndim != 4:
+        raise ValueError(
+            f"Expected a 4D array, got {arr.ndim} dimensions."
+        )
+
+    Y, X, H, W = arr.shape
+
+    flip_axes = _parse_flip_axes(flip_axis)
+
+    # Flip navigation axes.
     degrid = arr
 
-    if flip_axis is not None:
+    for axis in reversed(flip_axes):
+        degrid = np.flip(degrid, axis=axis)
 
-        if isinstance(flip_axis, int | np.integer):
-            flip_axis = (flip_axis,)
-
-        for flip in flip_axis:
-            if flip not in (0,1):
-                if flip is None:
-                    _exception = f"Flip argument {flip} is not supported. "
-                    _exception += "Returning unflipped array."
-                    exceptions.formatted_warning(
-                        message = _exception
-                    )
-                    
-                    return degrid
-                else:
-                    raise AttributeError("Axis flipping along axis "
-                                     f"{flip} is not supported.")
-
-            degrid = np.flip(degrid, flip)
-
-    return np.reshape(degrid, new_shape)
-
+    # Reshape navigation grid into image stack.
+    return degrid.reshape(Y * X, H, W)
