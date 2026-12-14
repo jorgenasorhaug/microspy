@@ -365,7 +365,7 @@ class ParticleAnalysis:
 
     def _set_original_classes(
         self,
-        classes : np.ndarray
+        classes: np.ndarray
     ):
         """Sets an ndarray of original class names as read from 
         initialisation.
@@ -382,12 +382,13 @@ class ParticleAnalysis:
     
     def _set_particle_classification(
         self, 
-        class_array : np.ndarray,
-        Unclassified_kw : str = 'Unclassified'
+        class_array: np.ndarray,
+        Unclassified_kw: str = 'Unclassified'
     ) -> None:
         """Set particle class names. 
         
-        Note! 
+        Note
+        ----
         The entire 'class_array' is set as the particle classes.
         
         The method is not meant to be used directly.
@@ -472,8 +473,8 @@ class ParticleAnalysis:
     
     def set_min_concentration(
         self,
-        threshold : int | float | list[float | int, ...] | tuple[float | int, ...] = 0.0,
-        elements : list | tuple | str | dict | None = None,
+        threshold: int | float | list[float | int, ...] | tuple[float | int, ...] = 0.0,
+        elements: list | tuple | str | dict | None = None,
         **kwargs
     ) -> None:
         """Set a minimum required concentration value for specified 
@@ -727,23 +728,6 @@ class ParticleAnalysis:
                         f"Index '{np.max(particles)}' exceeds the number of "
                         f"total particles ({tot_particles})."
                     )
-            
-            """# List of conditions:
-            if (isinstance(particles[0], list | tuple | np.ndarray) and 
-                isinstance(labels, list | tuple) and 
-                len(particles) == len(labels)
-                ):
-                for i in range(len(particles)):
-                    self.classify_particles(
-                        particles = particles[i]
-                        labels = labels[i],
-                        Unclassified_kw = Unclassified_kw
-                    )
-            else:
-                raise ShapeError(
-                        "List of particles to classify have a shape that is "
-                        "uncompatible with the list of labels."
-                    )"""
             
             if isinstance(particles, tuple):
                 if isinstance(particles[0], np.ndarray):

@@ -70,47 +70,6 @@ class TestParticleAnalysis:
         assert not dummy_signal.Images.is_calibrated
         assert not dummy_signal.Images.is_gridified
         
-    def test_num_particles(self, dummy_signal):
-        num_particles = dummy_signal.num_particles
-        assert num_particles == len(dummy_signal.Chemistry.data)
-
-    def test_classified_particles(self, dummy_signal):
-        from copy import deepcopy
-        # Initially unclassified:
-        classes = deepcopy(dummy_signal.particle_classes)
-        assert not dummy_signal.is_classified.all()
-        
-        # Classify all:
-        dummy_signal.classify_particles(
-            particles = ~dummy_signal.is_classified, 
-            labels="Classified"
-        )
-        assert dummy_signal.is_classified.all()
-        
-        # Reset particle classes:
-        dummy_signal.reset_particle_classes()
-        assert (classes == dummy_signal.particle_classes).all()
-        assert not dummy_signal.is_classified.all()
-        
-        classify_particle_labels = [0,2]
-        dummy_signal.classify_particles(
-            particles = classify_particle_labels, 
-            labels = "Classified"
-        )
-        assert not dummy_signal.is_classified.all()
-        assert dummy_signal.is_classified[
-            (np.array(classify_particle_labels))
-        ].all()
-        
-    def test_gridify_parent_sig(self, dummy_signal):
-        signal_shape = dummy_signal.Images.ParentSig.axes_manager.signal_shape[::-1]
-        to_shape = (3,2)
-        dummy_signal.gridify_ParentSig(
-            navigation_shape = to_shape
-        )
-        assert dummy_signal.Images.is_gridified
-        assert dummy_signal.Images.ParentSig.data.shape == to_shape + signal_shape
-    
     def test_shallow_copy_deepcopy(self, dummy_signal):
         """Testing shallow and deep copying of chemistry data, 
         geometry data, particle classes, and elements.
@@ -222,6 +181,198 @@ class TestParticleAnalysis:
         assert not np.may_share_memory(child, child2)
         assert np.allclose(child, child2)
 
+class TestParticleAnalysisProperty:
+    def test_original_classes(self, dummy_signal):
+        classes = dummy_signal.particle_classes
+        for a, b in zip(classes, dummy_signal._original_classes):
+            assert a == b
+        
+    def test_classified_particles(self, dummy_signal):
+        # Initially unclassified:
+        classes = dummy_signal.deepcopy().particle_classes
+        assert not dummy_signal.is_classified.all()
+        
+        # Classify all:
+        dummy_signal.classify_particles(
+            particles = ~dummy_signal.is_classified, 
+            labels="Classified"
+        )
+        assert dummy_signal.is_classified.all()
+        
+        # Reset particle classes:
+        dummy_signal.reset_particle_classes()
+        assert (classes == dummy_signal.particle_classes).all()
+        assert not dummy_signal.is_classified.all()
+        
+    def test_set_particle_classes(self, dummy_signal):
+        classify_particle_labels = [0,2]
+        to_label = "Classified"
+        dummy_signal.classify_particles(
+            particles = classify_particle_labels, 
+            labels = to_label
+        )
+        assert not dummy_signal.is_classified.all()
+        assert dummy_signal.is_classified[
+            (np.array(classify_particle_labels))
+        ].all()
+        assert (dummy_signal.particle_classes[
+            classify_particle_labels
+        ] == to_label).all()
+        
+    def test_num_particles(self, dummy_signal):
+        num_particles = dummy_signal.num_particles
+        assert num_particles == len(dummy_signal.Chemistry.data)
+        
+    def test_elements(self, dummy_signal):
+        elements = dummy_signal.elements
+        # A copy
+        assert elements is not dummy_signal.metadata.get_item("Signals.Chemistry.props")
+        # The returned list
+        assert elements is dummy_signal.Chemistry.metadata.get_item("Signal.props")
+        
+    def test_set_scan_calibration(self, dummy_signal):
+        to_shape = (3,2)
+        scale = 2
+        unit = "Arb.Unit"
+        
+        dummy_signal.gridify_ParentSig(
+            navigation_shape = to_shape
+        )
+        
+        dummy_signal.calibrate_navigation(
+            scale = scale,
+            unit = unit
+        )
+        assert dummy_signal.Images.is_calibrated
+        
+        assert dummy_signal.Images.metadata.get_item(
+            "Acquisition_instrument.Acquisition.scale"
+        ) == 2
+        
+        assert dummy_signal.Images.metadata.get_item(
+            "Acquisition_instrument.Acquisition.unit"
+        ) == unit
+        
+        assert (
+            dummy_signal.Images.ParentSig.axes_manager[0].units
+            == dummy_signal.Images.ParentSig.axes_manager[1].units
+            == dummy_signal.Images.ParentSig.axes_manager[2].units
+            == dummy_signal.Images.ParentSig.axes_manager[3].units
+            == unit
+        )
+        assert (
+            dummy_signal.Images.ParentSig.axes_manager[0].scale 
+            == scale * dummy_signal.Images.ParentSig.axes_manager[2].size
+            and 
+            dummy_signal.Images.ParentSig.axes_manager[1].scale 
+            == scale * dummy_signal.Images.ParentSig.axes_manager[3].size
+        )
+        assert (
+            dummy_signal.Images.ParentSig.axes_manager[2].scale
+            == dummy_signal.Images.ParentSig.axes_manager[3].scale
+            == scale
+        )
+        
+    @pytest.mark.parametrize(
+        "elements, mode, answer",
+        [
+            (
+                "Al",
+                "all",
+                np.array(
+                    [False, True, True],
+                ),
+            ),
+            (
+                ["Al", "Fe"],
+                "all",
+                np.array(
+                    [False, False, True],
+                ),
+            ),
+            (
+                ["C", "Al"],
+                "only",
+                np.array(
+                    [False, True, False]
+                )
+            )
+        ]
+    )
+    def test_filter_particles_by_elements(
+        self, dummy_signal, elements, mode, answer
+    ):
+        dummy_signal.set_min_concentration(
+            threshold = 10,
+            elements = None,
+        )
+        particles = dummy_signal.filter_particles_by_elements(
+            elements = elements,
+            mode = mode
+        )
+        assert np.allclose(particles, answer)
+        
+class TestParticleConcentrations:
+    @pytest.mark.parametrize(
+        "threshold, elements, answer",
+        [
+            (
+                1, 
+                None,
+                np.array(
+                    [61.60714  , 26.785715 ,  0.       , 11.607142 , 54.054054 ,
+                      4.7297297, 35.135136 ,  6.0810814, 28.057554 ,  7.194245 ,
+                     49.64029  , 15.107914 ]
+                ),
+            ),
+            (
+                10,
+                "Al",
+                np.array(
+                    [61.60714  , 26.785715 ,  0.       , 11.607142 , 54.054054 ,
+                      4.7297297, 35.135136 ,  6.0810814, 28.057554 ,  7.194245 ,
+                      49.64029  , 15.107914 ]
+                ),
+            ),
+            (
+                15,
+                ["Al", "Fe"],
+                np.array(
+                    [
+                        69.69697  , 30.303032 ,  0.       ,  0.       , 57.553963 ,
+                         5.0359716, 37.410076 ,  0.       , 28.057554 ,  7.194245 ,
+                        49.64029  , 15.107914
+                    ]
+                ),
+            ),
+            (
+                [20, 10],
+                ["Al", "Fe"],
+                np.array(
+                    [
+                        61.60714  , 26.785715 ,  0.       , 11.607142 , 57.553963 ,
+                         5.0359716, 37.410076 ,  0.       , 28.057554 ,  7.194245 ,
+                        49.64029  , 15.107914
+                    ]
+                ),
+            ),
+        ]
+    )
+    def test_set_min_concentration(
+        self, dummy_signal, threshold, elements, answer
+    ):
+        """This tests uses a hard-coded answer. If specifically
+        improvements to the chemistry data produced by this 
+        correction is to be made, these hard-coded answers will 
+        have to be recalculated for the tests to pass.
+        """
+        
+        dummy_signal.set_min_concentration(
+            threshold = threshold, 
+            elements = elements
+        )
+        answer = answer.reshape(3,4)
+        assert np.allclose(dummy_signal.Chemistry.data, answer)
 
 class TestChemistryProperty:
     def test_change_dtype(self, dummy_signal):
@@ -269,55 +420,15 @@ class TestGeometryProperty:
         assert dummy_signal.Geometry.unit == [
             "Unit0", "Unit1", "Unit2", "Unit3", "Unit4"
         ]
+
         
-    def test_set_scan_calibration(self, dummy_signal):
-        to_shape = (3,2)
-        scale = 2
-        unit = "Arb.Unit"
-        
-        dummy_signal.gridify_ParentSig(
-            navigation_shape = to_shape
-        )
-        
-        dummy_signal.calibrate_navigation(
-            scale = scale,
-            unit = unit
-        )
-        assert dummy_signal.Images.is_calibrated
-        
-        assert dummy_signal.Images.metadata.get_item(
-            "Acquisition_instrument.Acquisition.scale"
-        ) == 2
-        
-        assert dummy_signal.Images.metadata.get_item(
-            "Acquisition_instrument.Acquisition.unit"
-        ) == "Arb.Unit"
-        
-        assert (
-            dummy_signal.Images.ParentSig.axes_manager[0].units
-            == dummy_signal.Images.ParentSig.axes_manager[1].units
-            == dummy_signal.Images.ParentSig.axes_manager[2].units
-            == dummy_signal.Images.ParentSig.axes_manager[3].units
-            == unit
-        )
-        assert (
-            dummy_signal.Images.ParentSig.axes_manager[0].scale 
-            == scale * dummy_signal.Images.ParentSig.axes_manager[2].size
-            and 
-            dummy_signal.Images.ParentSig.axes_manager[1].scale 
-            == scale * dummy_signal.Images.ParentSig.axes_manager[3].size
-        )
-        assert (
-            dummy_signal.Images.ParentSig.axes_manager[2].scale
-            == dummy_signal.Images.ParentSig.axes_manager[3].scale
-            == scale
-        )
-        
+class TestSetImages:
+    def test_set_Images(self, dummy_signal):
+        return
+
 class TestImages:
     def test_gridify_parentSig(self, dummy_signal):
-        from copy import deepcopy
-        s1 = deepcopy(dummy_signal)
-        
+        s1 = dummy_signal.deepcopy()
         to_shape = (3,2)
         
         dummy_signal.gridify_ParentSig(
@@ -332,18 +443,16 @@ class TestImages:
             == s1.Images.ParentSig.axes_manager.shape
         )
     def test_gridify_carry_over_from_copy(self, dummy_signal):
-        from copy import deepcopy
         to_shape = (3,2)
         dummy_signal.gridify_ParentSig(
             navigation_shape = to_shape
         )
         shape = dummy_signal.Images.ParentSig.data.shape
-        s0 = deepcopy(dummy_signal)
+        s0 = dummy_signal.deepcopy()
         assert s0.Images.is_gridified
         assert s0.Images.ParentSig.data.shape == shape
         
     def test_calibration_carry_over_from_copy(self, dummy_signal):
-        from copy import deepcopy
         to_shape = (3,2)
         dummy_signal.gridify_ParentSig(
             navigation_shape = to_shape
@@ -353,7 +462,7 @@ class TestImages:
             scale = 2
         )
         
-        s0 = deepcopy(dummy_signal)
+        s0 = dummy_signal.deepcopy()
         assert s0.Images.is_calibrated
         
         dummy_axes_dict = dummy_signal.Images.ParentSig.axes_manager.as_dictionary()
@@ -363,19 +472,6 @@ class TestImages:
         dummy_meta_dict = dummy_signal.Images.metadata.as_dictionary()
         copy_meta_dict = s0.Images.metadata.as_dictionary()
         assert dummy_meta_dict == copy_meta_dict
-    
-    def test_gridify_degridify(self, dummy_signal):
-        s0 = dummy_signal.deepcopy()
-        dummy_signal.gridify_ParentSig(
-            navigation_shape = (3,2)
-        )
-        dummy_signal.degridify_ParentSig()
-        assert (
-            dummy_signal.Images.ParentSig.axes_manager.shape 
-            == s0.Images.ParentSig.axes_manager.shape
-        )
-        # NEED TO TEST dummy_signal.IMAGES gridification too and all 
-        # sub-functions.
     
     def test_gridify_degridify_axis_flip(self, dummy_signal):
         to_shape = (3,2)

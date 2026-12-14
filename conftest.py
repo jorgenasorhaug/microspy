@@ -27,7 +27,7 @@ from typing import Callable, Generator, Literal
 import hyperspy.api as hs
 import microspy as ms
 
-#DATA_PATH = Path(ms.data.__file__).parent.resolve()
+DATA_PATH = Path(ms.data.__file__).parent.resolve()
 
 # --------------------------- pytest hooks --------------------------- #
 
@@ -192,3 +192,7 @@ def dummy_images(
     ]
     
     yield dummy_images
+    
+@pytest.fixture
+def microspy_h5_path() -> Generator[Path, None, None]:
+    yield DATA_PATH / "microspy_h5"
